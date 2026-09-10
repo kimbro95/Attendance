@@ -84,7 +84,10 @@ export default function StatsPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {[...stats].sort((a, b) => b.attend_count - a.attend_count).map((stat) => (
+            {[...stats]
+              .sort((a, b) => new Date(b.event_date).getTime() - new Date(a.event_date).getTime())
+              .slice(0, 3)
+              .map((stat) => (
               <div
                 key={stat.event_id}
                 className="bg-[rgb(var(--bg-tertiary))] rounded-lg p-4"
