@@ -44,22 +44,31 @@ export async function GET(
     const attendanceByUser = new Map<string, number>();
 
     if (eventIds.length > 0) {
-      const { data: attendance, error: attendanceError } = await supabase
-        .from('attendance')
-        .select('user_id, status')
-        .in('event_id', eventIds)
-        .eq('status', 'ATTEND');
+      // Supabase 기본 최대 1000행 제한이 있어 페이지 단위로 끝까지 조회
+      const PAGE_SIZE = 1000;
 
-      if (attendanceError) {
-        return NextResponse.json(
-          { success: false, error: attendanceError.message },
-          { status: 500 }
-        );
+      for (let from = 0; ; from += PAGE_SIZE) {
+        const { data: attendance, error: attendanceError } = await supabase
+          .from('attendance')
+          .select('user_id, status')
+          .in('event_id', eventIds)
+          .eq('status', 'ATTEND')
+          .order('id', { ascending: true })
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (attendanceError) {
+          return NextResponse.json(
+            { success: false, error: attendanceError.message },
+            { status: 500 }
+          );
+        }
+
+        attendance?.forEach((a) => {
+          attendanceByUser.set(a.user_id, (attendanceByUser.get(a.user_id) || 0) + 1);
+        });
+
+        if (!attendance || attendance.length < PAGE_SIZE) break;
       }
-
-      attendance?.forEach((a) => {
-        attendanceByUser.set(a.user_id, (attendanceByUser.get(a.user_id) || 0) + 1);
-      });
     }
 
     const stats: UserAttendanceStats[] = (users || [])

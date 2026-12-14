@@ -5,38 +5,67 @@ import { ApiResponse, AttendanceStats } from '@/types';
 export async function GET(request: NextRequest): Promise<NextResponse<ApiResponse<AttendanceStats[]>>> {
   try {
     const eventId = request.nextUrl.searchParams.get('eventId');
+    const limitParam = parseInt(request.nextUrl.searchParams.get('limit') || '', 10);
+    const limit = Number.isNaN(limitParam) || limitParam <= 0 ? null : limitParam;
 
-    // 모든 사용자 수 조회
-    const { data: usersData } = await supabase.from('users').select('id');
-    const totalUsers = usersData?.length || 0;
+    // 사용자 수만 조회 (행 데이터 없이 count만)
+    const { count: userCount, error: usersError } = await supabase
+      .from('users')
+      .select('id', { count: 'exact', head: true });
 
-    // 출석 데이터 조회
-    let attendanceQuery = supabase
-      .from('attendance')
-      .select('event_id, status');
-
-    if (eventId) {
-      attendanceQuery = attendanceQuery.eq('event_id', eventId);
+    if (usersError) {
+      return NextResponse.json({ success: false, error: usersError.message }, { status: 500 });
     }
 
-    const { data: attendanceData } = await attendanceQuery;
+    const totalUsers = userCount || 0;
 
-    // 일정 데이터 조회
+    // 일정 조회 (최신순, limit 지정 시 해당 개수만)
     let eventsQuery = supabase
       .from('events')
-      .select('id, title, event_date');
+      .select('id, title, event_date')
+      .order('event_date', { ascending: false });
 
     if (eventId) {
       eventsQuery = eventsQuery.eq('id', eventId);
     }
 
-    const { data: eventsData } = await eventsQuery.order('event_date', { ascending: false });
+    if (limit) {
+      eventsQuery = eventsQuery.limit(limit);
+    }
 
-    if (!eventsData || !attendanceData) {
+    const { data: eventsData, error: eventsError } = await eventsQuery;
+
+    if (eventsError || !eventsData) {
       return NextResponse.json(
-        { success: false, error: '데이터를 조회할 수 없습니다.' },
+        { success: false, error: eventsError?.message || '데이터를 조회할 수 없습니다.' },
         { status: 500 }
       );
+    }
+
+    if (eventsData.length === 0) {
+      return NextResponse.json({ success: true, data: [] });
+    }
+
+    // 조회한 일정의 출석 데이터만 조회
+    // (Supabase 기본 최대 1000행 제한이 있어 페이지 단위로 끝까지 조회)
+    const eventIds = eventsData.map((e) => e.id);
+    const PAGE_SIZE = 1000;
+    const attendanceData: { event_id: string; status: string }[] = [];
+
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from('attendance')
+        .select('event_id, status')
+        .in('event_id', eventIds)
+        .order('id', { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+
+      if (error) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      }
+
+      attendanceData.push(...(data || []));
+      if (!data || data.length < PAGE_SIZE) break;
     }
 
     // 통계 계산

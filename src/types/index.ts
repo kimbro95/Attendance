@@ -40,6 +40,13 @@ export interface AttendanceStats {
   attend_percentage: number;
 }
 
+export interface AttendanceSummary {
+  total_users: number;
+  total_events: number;
+  total_attend: number;
+  attend_percentage: number;
+}
+
 // API 응답
 export interface ApiResponse<T> {
   success: boolean;

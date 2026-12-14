@@ -6,7 +6,7 @@ import { useAtom } from 'jotai';
 import { isAuthenticatedAtom } from '@/store/atoms';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { AttendanceStats } from '@/types';
+import { AttendanceStats, AttendanceSummary } from '@/types';
 
 interface UserAttendanceStats {
   user_id: string;
@@ -14,11 +14,20 @@ interface UserAttendanceStats {
   attend_count: number;
 }
 
-async function fetchStats(): Promise<AttendanceStats[]> {
-  const response = await fetch('/api/attendance/stats');
+const RECENT_EVENT_LIMIT = 3;
+
+async function fetchRecentStats(): Promise<AttendanceStats[]> {
+  const response = await fetch(`/api/attendance/stats?limit=${RECENT_EVENT_LIMIT}`);
   if (!response.ok) throw new Error('통계 조회 실패');
   const json = await response.json();
   return json.data || [];
+}
+
+async function fetchSummary(): Promise<AttendanceSummary | null> {
+  const response = await fetch('/api/attendance/summary');
+  if (!response.ok) throw new Error('요약 통계 조회 실패');
+  const json = await response.json();
+  return json.data || null;
 }
 
 async function fetchUserAttendanceByYear(year: number): Promise<UserAttendanceStats[]> {
@@ -41,8 +50,13 @@ export default function DashboardPage() {
   const currentYear = new Date().getFullYear();
 
   const { data: stats = [], isLoading } = useQuery({
-    queryKey: ['stats'],
-    queryFn: fetchStats,
+    queryKey: ['stats', 'recent', RECENT_EVENT_LIMIT],
+    queryFn: fetchRecentStats,
+  });
+
+  const { data: summary } = useQuery({
+    queryKey: ['attendanceSummary'],
+    queryFn: fetchSummary,
   });
 
   const { data: userAttendanceStats = [], isLoading: isLoadingUserStats } = useQuery({
@@ -50,10 +64,9 @@ export default function DashboardPage() {
     queryFn: () => fetchUserAttendanceByYear(currentYear),
   });
 
-  const totalUsers = stats[0]?.total_users || 0;
-  const overallAttendance = stats.length > 0
-    ? Math.round(stats.reduce((sum, s) => sum + s.attend_count, 0) / (stats.length * totalUsers) * 100) || 0
-    : 0;
+  const totalUsers = summary?.total_users || 0;
+  const totalEvents = summary?.total_events || 0;
+  const overallAttendance = summary?.attend_percentage || 0;
 
   if (isAuthenticated === false) return null;
 
@@ -92,7 +105,7 @@ export default function DashboardPage() {
                 전체 일정
               </p>
               <p className="text-3xl font-bold text-[rgb(var(--secondary))] mt-2">
-                {stats.length}
+                {totalEvents}
               </p>
             </div>
             <div className="text-4xl">📅</div>
@@ -135,10 +148,7 @@ export default function DashboardPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {[...stats]
-              .sort((a, b) => new Date(b.event_date).getTime() - new Date(a.event_date).getTime())
-              .slice(0, 3)
-              .map((stat) => (
+            {stats.map((stat) => (
               <Link
                 href={`/events/${stat.event_id}`}
                 key={stat.event_id}

@@ -10,8 +10,10 @@ interface UserAttendanceStats {
   attend_count: number;
 }
 
-async function fetchStats(): Promise<AttendanceStats[]> {
-  const response = await fetch('/api/attendance/stats');
+const RECENT_EVENT_LIMIT = 3;
+
+async function fetchRecentStats(): Promise<AttendanceStats[]> {
+  const response = await fetch(`/api/attendance/stats?limit=${RECENT_EVENT_LIMIT}`);
   if (!response.ok) throw new Error('통계 조회 실패');
   const json = await response.json();
   return json.data || [];
@@ -28,8 +30,8 @@ export default function StatsPage() {
   const currentYear = new Date().getFullYear();
 
   const { data: stats = [], isLoading } = useQuery({
-    queryKey: ['stats'],
-    queryFn: fetchStats,
+    queryKey: ['stats', 'recent', RECENT_EVENT_LIMIT],
+    queryFn: fetchRecentStats,
   });
 
   const { data: userAttendanceStats = [], isLoading: isLoadingUserStats } = useQuery({
@@ -84,10 +86,7 @@ export default function StatsPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {[...stats]
-              .sort((a, b) => new Date(b.event_date).getTime() - new Date(a.event_date).getTime())
-              .slice(0, 3)
-              .map((stat) => (
+            {stats.map((stat) => (
               <div
                 key={stat.event_id}
                 className="bg-[rgb(var(--bg-tertiary))] rounded-lg p-4"
